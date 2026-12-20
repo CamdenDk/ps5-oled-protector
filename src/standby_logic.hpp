@@ -14,7 +14,6 @@ struct Config {
 	int  power_off   = 300;  // s the standby screen shows before the PS5 turns off; 0 = never
 	int  warn        = 30;   // countdown shown on the standby screen before turning off
 	bool rest_to_off = true; // the PS5 starts going into rest mode -> turn it off instead
-	bool thumbs      = true; // empty SmartTube's thumbnail cache when it passes 1500 files
 	char media_apps[512] = "PPSA98260,PPSA74126,PPSA01651,YTMS00000";
 };
 
@@ -48,7 +47,6 @@ inline void parse_config(const char* text, Config& c) {
 		else if (!strcmp(key, "power_off")) c.power_off = atoi(val) <= 0 ? 0 : clamp_int(atoi(val), 60, 24 * 3600);
 		else if (!strcmp(key, "warn")) c.warn = clamp_int(atoi(val), 5, 120);
 		else if (!strcmp(key, "rest_to_off")) c.rest_to_off = atoi(val) != 0;
-		else if (!strcmp(key, "smarttube_thumbs")) c.thumbs = atoi(val) != 0;
 		else if (!strcmp(key, "media_apps")) snprintf(c.media_apps, sizeof(c.media_apps), "%s", val);
 	}
 }

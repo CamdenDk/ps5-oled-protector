@@ -550,12 +550,13 @@ bool pad_activity(time_t now) {
 // ---- state from the payload -------------------------------------------------------------------------
 struct Command {
 	int    idle = 60;
-	bool   hold = false, off = false, game = false;
+	bool   hold = false, off = false, game = false, force = false;  // force = test mode: show now
 	int    warn = 0;
 	time_t at   = 0;  // when it arrived; older than 10 s = the payload is gone, defaults apply
 };
 Command g_cmd;
 bool    g_retired = false;
+bool    g_force_dismissed = false;  // input during a test ends it
 time_t  g_active  = 0;  // last input or video
 
 void read_commands(time_t now) {
@@ -565,13 +566,14 @@ void read_commands(time_t now) {
 		if (n <= 0) break;
 		buf[n] = 0;
 		if (buf[0] == 'C') {
-			int idle = 60, hold = 0, off = 0, warn = 0, game = 0;
-			if (sscanf(buf + 1, "%d %d %d %d %d", &idle, &hold, &off, &warn, &game) >= 4) {
+			int idle = 60, hold = 0, off = 0, warn = 0, game = 0, force = 0;
+			if (sscanf(buf + 1, "%d %d %d %d %d %d", &idle, &hold, &off, &warn, &game, &force) >= 4) {
 				g_cmd.idle = idle >= 10 ? idle : 10;
 				g_cmd.hold = hold != 0;
 				g_cmd.off  = off != 0;
 				g_cmd.warn = warn;
 				g_cmd.game = game != 0;
+				g_cmd.force = force != 0;
 				g_cmd.at   = now;
 			}
 		} else if (buf[0] == 'R') {
@@ -612,8 +614,12 @@ void tick() {
 	read_commands(now);
 	if (pad_activity(now)) {
 		g_active = now;
-		if (!g_blind) g_last_input = now;
+		if (!g_blind) {
+			g_last_input = now;
+			if (g_cmd.force) g_force_dismissed = true;
+		}
 	}
+	if (!g_cmd.force) g_force_dismissed = false;
 	if (g_cmd.hold) g_active = now;
 	if (now != g_last_status) {
 		g_last_status = now;
@@ -628,7 +634,8 @@ void tick() {
 			if (Obj panel = find(root, kPanel))
 				if (Obj cell = find(panel, kCell)) set_label(cell, kWarn, g_warn_text);
 	}
-	const bool want = !g_retired && !g_cmd.off && !g_blind && now - g_active >= g_cmd.idle;
+	const bool test = g_cmd.force && !g_force_dismissed;
+	const bool want = !g_retired && (test || (!g_cmd.off && !g_blind && now - g_active >= g_cmd.idle));
 	if (want == g_shown || (!want && g_outro >= 0)) return;
 	if (root == nullptr && (root = overlay_root()) == nullptr) return;
 	if (want)

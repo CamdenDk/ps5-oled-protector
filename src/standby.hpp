@@ -3,10 +3,10 @@
 #pragma once
 
 #define STANDBY_VERSION "1.0.0"
-#define STANDBY_BUILD   STANDBY_VERSION "+2"  // module and payload must match: bump on every test build (no spaces)
+#define STANDBY_BUILD   STANDBY_VERSION "+3"  // module and payload must match: bump on every test build (no spaces)
 
 // UDP on 127.0.0.1 between the payload and the module (no files written from inside ShellUI).
-//   payload -> module (kUiPort):  "C <idle_s> <hold 0/1> <off 0/1> <warn_s> <game 0/1>"  every second
+//   payload -> module (kUiPort):  "C <idle_s> <hold 0/1> <off 0/1> <warn_s> <game 0/1> <test 0/1>"  every second
 //                                 "R"  retire (a newer payload took over: stop drawing, free the port)
 //   module -> payload (kDaemonPort): "S <shown 0/1> <shown_since> <last_input> <pad_ok 0/1> <build>" every second
 //                                    "L <text>"  log line

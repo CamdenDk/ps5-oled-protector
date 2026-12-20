@@ -1,8 +1,8 @@
 <div align="center">
 
-<!-- Header image: put your own screenshot or GIF of the standby screen at docs/standby.gif and uncomment:
-<img src="docs/standby.gif" alt="PS5 OLED Protector: the black standby screen with a gliding clock and date" width="900">
--->
+<img src="docs/standby-demo.gif" alt="PS5 OLED Protector: the PS5 home screen fades into the black standby screen with a gliding clock and date, a power-off countdown runs, then the home screen comes back" width="900">
+
+<sub>Real capture from a PS5 (2.5x speed): Home fades into the standby screen, the clock glides, the power-off countdown runs, then the picture comes back. Recorded in test mode, so the PS5 stayed on.</sub>
 
 # PS5 OLED Protector
 
@@ -17,7 +17,7 @@ It knows when you're watching a video and when you're actually away, never turns
 
 <a href="https://ko-fi.com/camdendk"><img src="https://ko-fi.com/img/githubbutton_sm.svg" alt="Support me on Ko-fi"></a> <a href="https://buymeacoffee.com/camdendk"><img src="https://cdn.buymeacoffee.com/buttons/v2/default-yellow.png" alt="Buy Me a Coffee" height="30"></a>
 
-[**Download**](../../releases/latest) · [What it does](#what-it-does) · [Features](#features) · [Install](#install) · [Settings](#settings) · [Credits](#credits)
+[**Download**](../../releases/latest) · [What it does](#what-it-does) · [Features](#features) · [How to use it](#how-to-use-it) · [Settings](#settings) · [Credits](#credits)
 
 </div>
 
@@ -38,6 +38,9 @@ It's a standalone payload: it works on its own, and it's built to sit next to ot
 
 > [!IMPORTANT]
 > **Jailbroken PS5 only.** PS5 OLED Protector runs as a payload and injects a small module into the PS5's home screen (SceShellUI). It has been built and tested on **firmware 13.60**. Other firmwares may work but are untested.
+
+> [!WARNING]
+> **This payload turns your PS5 off. That's on purpose.** Rest mode is known to cause problems on jailbroken consoles: it ends the jailbreak and every running payload, and on many setups the console hangs, crashes or comes back with a broken home screen when it enters or leaves rest. A clean power-off avoids all of that. So PS5 OLED Protector **never lets the PS5 rest**: when you've been away long enough (and no game is open), or when something tries to put it into rest mode, it turns the console fully off instead. Next time, turn it on and jailbreak as usual. You can change or switch off both behaviours in [Settings](#settings) (`power_off=0`, `rest_to_off=0`).
 
 ---
 
@@ -64,6 +67,12 @@ Every time above can be changed (see [Settings](#settings)).
 - **Drawn by the PS5's own home screen**, above every app and game. Whatever was running stays exactly where it was: nothing is closed or paused.
 - **Reads the controller itself.** Any button, trigger or stick movement counts. Tip: nudge a stick to wake it during a cutscene, so no button reaches the game.
 
+<div align="center">
+<img src="docs/standby-on.gif" alt="The PS5 home screen zooms out behind closing black edges and fades to black, then a grey clock and date fade in" width="820">
+
+<sub>The standby screen coming on (real time)</sub>
+</div>
+
 ### Video detection
 
 The standby screen should never cover something you're watching, so PS5 OLED Protector looks for real playback, not just an open video app:
@@ -81,6 +90,12 @@ A paused video counts as "not playing", so pausing a film and leaving still prot
 - **Never during a game**: any open game (including unknown homebrew) blocks the power-off, so unsaved progress is safe. Video apps don't block it.
 - **Rest mode becomes power-off**: rest mode ends the jailbreak, so when the PS5 starts entering it, PS5 OLED Protector asks for a full power-off instead. Your TV and soundbar links over HDMI keep working as before.
 
+<div align="center">
+<img src="docs/standby-countdown.gif" alt="The standby screen showing 'Turning off in 9 s - press any button to cancel' counting down to 1, then the home screen returns" width="820">
+
+<sub>The power-off countdown under the clock. Recorded in test mode, so the home screen comes back at the end; for real the PS5 turns off at 0, and any button cancels.</sub>
+</div>
+
 ### Built to coexist
 
 - Waits for other home-screen mods (ZhiThemes) to load first after every boot or home-screen restart, then chains its frame hook after theirs instead of fighting over it.
@@ -88,30 +103,50 @@ A paused video counts as "not playing", so pausing a film and leaving still prot
 - Loading a newer version takes over from the running one: no reboot, no killed processes.
 - Never writes files from inside the home screen: the payload and its module talk over a local socket.
 
-### Extras
+### Status page and test mode
 
-- **SmartTube storage fix**: SmartTube keeps every thumbnail forever, and a few thousand tiny files fill its storage until settings stop saving. PS5 OLED Protector empties that cache when it passes 1500 files (can be turned off).
 - **Status page**: open `http://<your-ps5-ip>:8110/` from your phone or PC to see what it's doing: standby state, last input, the open app, video detection and settings.
+- **Test mode**: open `http://<your-ps5-ip>:8110/test` to see the standby screen straight away with the power-off countdown. It never turns the PS5 off, and any button ends it.
 
 ---
 
-## Install
+## How to use it
+
+### 1. Load it
 
 1. Download `ps5-oled-protector.elf` from the [latest release](../../releases/latest).
-2. Send it to your PS5 with your payload loader (for example **Payload Manager**: upload it, then load it).
-3. A notification says **PS5 OLED Protector loaded**. That's it.
+2. Jailbreak your PS5 as usual, then send the ELF with your payload loader. With **Payload Manager**: open its page, upload `ps5-oled-protector.elf`, then press load on it. Any ELF loader works (for example sending it to the loader port from a PC).
+3. A notification says **PS5 OLED Protector 1.0.0 loaded**. It's running now.
 
-**Load it on every boot.** Add it to your loader's autoload list. If you use ZhiThemes, put PS5 OLED Protector **after** it (PS5 OLED Protector waits for ZhiThemes anyway, but this keeps boot tidy).
+### 2. Make it load with the PS5 (recommended)
 
-**Turn off the PS5's own rest timers** (Settings > System > Power Saving > Set Time Until PS5 Enters Rest Mode: *Don't Put in Rest Mode* for both), so rest mode is only ever reached by accident, and caught.
+A payload only runs until the PS5 turns off, so add PS5 OLED Protector to your loader's **autoload** list to have it start after every jailbreak:
 
-### Updating
+- **Payload Manager**: Autoload settings, add `ps5-oled-protector`, save.
+- **Other loaders**: add it to the list of payloads loaded at boot, the same way as your other payloads.
+- **Order**: if you use **ZhiThemes** (or another home-screen mod), put PS5 OLED Protector **after** it. It waits for ZhiThemes anyway, but loading it last keeps boot tidy.
 
-Load the new `ps5-oled-protector.elf`. The running copy hands over to it automatically.
+### 3. Set the PS5's own rest timers to "Don't"
 
-### Pausing or removing it
+Settings > System > Power Saving > Set Time Until PS5 Enters Rest Mode: choose **Don't Put in Rest Mode** for both *During Media Playback* and *While Playing Games*. PS5 OLED Protector catches rest mode anyway, but there's no reason to let the PS5 try.
 
-- **Pause** (no standby screen, no idle power-off): open `http://<ps5-ip>:8110/pause`, or create the file `/data/standby/off`. Resume with `/resume` or by deleting the file. Rest-to-off stays active while paused.
+### 4. Check it works
+
+- Leave the controller alone for a minute on the home screen: the standby screen fades in. Press any button and it fades out.
+- Or open `http://<your-ps5-ip>:8110/test` on your phone or PC to see it straight away, countdown included (test mode never turns the PS5 off).
+- `http://<your-ps5-ip>:8110/` shows what it's doing at any time.
+
+### Day to day
+
+- **Watching something**: just watch. While a video plays the standby screen stays away. Pause and walk off, and it comes on after a minute.
+- **Playing a game**: the standby screen waits 3 minutes and the PS5 is never turned off while a game is open, even if you leave it on the home screen with the game in the background.
+- **Walked away**: after 5 minutes of standby (no game open) you get a 30 second countdown, then the PS5 turns off. Press any button to stay.
+- **Next time**: turn the PS5 on and jailbreak as usual. With autoload set up, PS5 OLED Protector starts by itself.
+
+### Pausing, updating, removing
+
+- **Pause** (no standby screen, no idle power-off): open `http://<ps5-ip>:8110/pause`, or create the file `/data/standby/off`. Resume with `/resume` or by deleting the file. Rest-to-off stays on while paused.
+- **Update**: load the new `ps5-oled-protector.elf`. The running copy hands over to it by itself, no restart needed.
 - **Remove**: take it out of your autoload list and restart the PS5.
 
 ---
@@ -127,7 +162,6 @@ Settings live in `/data/standby/config.ini`, created on first start. Edit it wit
 | `power_off` | `300` | Seconds the standby screen shows before the PS5 turns off. `0` = never. Never while a game is open |
 | `warn` | `30` | Countdown shown on the standby screen before turning off |
 | `rest_to_off` | `1` | `1` = when the PS5 starts going into rest mode, turn it off instead |
-| `smarttube_thumbs` | `1` | `1` = empty SmartTube's thumbnail cache when it passes 1500 files |
 | `media_apps` | SmartTube, Stremio Plus, YouTube, YTMS | Title IDs of video apps. Everything else that runs as an app counts as a game (no power-off) |
 
 Files:
@@ -137,7 +171,7 @@ Files:
 | `/data/standby/config.ini` | Settings |
 | `/data/standby/off` | Exists = paused |
 | `/data/standby/standby.log` | Log (rotates at 512 KB) |
-| `http://<ps5-ip>:8110/` | Status page (`/pause`, `/resume`, `/quit`) |
+| `http://<ps5-ip>:8110/` | Status page (`/test`, `/pause`, `/resume`, `/quit`) |
 
 ---
 

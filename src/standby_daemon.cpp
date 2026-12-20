@@ -12,7 +12,7 @@
  *     instead, because rest mode ends the jailbreak and the payloads with it
  *
  * Files: /data/standby/config.ini (settings), /data/standby/off (exists = paused), /data/standby/standby.log
- * Status: http://<ps5>:8110/   (/pause, /resume, /quit)
+ * Status: http://<ps5>:8110/   (/test, /pause, /resume, /quit)
  *
  * GPL-3.0. Injection approach from LiveShell (ZiZc3/LiveShell) and OnionHEN (aydencharles/onionHEN).
  */
@@ -81,6 +81,8 @@ constexpr const char* kStremioLog = "/data/Stremio/log.txt";
 constexpr const char* kBuild      = STANDBY_BUILD;
 
 std::atomic<bool> g_running {true};
+std::atomic<time_t> g_test_until {0};  // /test: standby screen now + countdown, never turns off
+constexpr int kTestSeconds = 40;
 std::mutex        g_lock;  // everything below that the web thread reads
 
 // ---- log -----------------------------------------------------------------------------------------
@@ -129,7 +131,6 @@ constexpr const char* kDefaultConfig =
     "power_off=300      # seconds the standby screen shows before the PS5 turns off; 0 = never. Never while a game is open\n"
     "warn=30            # countdown on the standby screen before turning off (any button cancels)\n"
     "rest_to_off=1      # 1 = when the PS5 starts going into rest mode, turn it off instead\n"
-    "smarttube_thumbs=1 # 1 = empty SmartTube's thumbnail cache when it passes 1500 files (it fills the app's storage)\n"
     "media_apps=PPSA98260,PPSA74126,PPSA01651,YTMS00000   # video apps (not games): SmartTube, Stremio Plus, YouTube, YTMS\n";
 
 void load_config() {
@@ -208,7 +209,6 @@ long app_cpu_ms() {
 }
 
 constexpr int    kMaxLogs = 16, kAnchor = 256, kFrozenS = 25, kCpuPlay = 170, kYtmsCpuPlay = 100, kStremioHold = 35;
-constexpr int    kThumbMax = 1500;
 struct LogTail {
 	char   path[160];
 	size_t tail_len;
@@ -251,42 +251,17 @@ bool log_shows_playback(const char* path, const char* tag, int paren, bool* froz
 	return !first && p && standby::chunk_shows_playback(p, tag, paren);
 }
 
-// SmartTube keeps every thumbnail forever; ~3900 tiny files filled its 256 MB download0 and settings stopped saving.
-void prune_thumbs(const char* box) {
-	char dir[160];
-	snprintf(dir, sizeof(dir), "/mnt/sandbox/%s/download0/hui/thumbs", box);
-	DIR* d = opendir(dir);
-	if (d == nullptr) return;
-	int     n = 0;
-	dirent* e;
-	while ((e = readdir(d)))
-		if (e->d_name[0] != '.') n++;
-	if (n > kThumbMax) {
-		rewinddir(d);
-		char f[448];
-		while ((e = readdir(d)))
-			if (e->d_name[0] != '.') {
-				snprintf(f, sizeof(f), "%s/%s", dir, e->d_name);
-				unlink(f);
-			}
-		logf("SmartTube thumbnails cleared (%s, %d files)", box, n);
-	}
-	closedir(d);
-}
-
 char   g_video_who[64] = "";
 bool   g_video         = false;
 long   g_cpu           = -1;
 
 // Checked every 2 s. Video = system playback flags, or new frames in a homebrew player's log (12 s grace),
 // or Stremio's 30 s frame summary (held 35 s), or a player whose log stopped being written but whose CPU says decoding.
-void check_video(bool thumbs) {
-	static time_t last = 0, stremio_until = 0, pruned = 0;
+void check_video() {
+	static time_t last = 0, stremio_until = 0;
 	char          who[64] = "";
 	const long    cpu     = app_cpu_ms();
 	const time_t  now     = time(nullptr);
-	const bool    prune   = thumbs && now - pruned >= 60;
-	if (prune) pruned = now;
 	if (system_playback()) {
 		snprintf(who, sizeof(who), "system player");
 		last = now;
@@ -295,7 +270,6 @@ void check_video(bool thumbs) {
 		while (dirent* e = readdir(d)) {
 			const size_t len = strlen(e->d_name);
 			if (len < 5 || strcmp(e->d_name + len - 4, "_000")) continue;
-			if (prune) prune_thumbs(e->d_name);
 			char p[192], yd[160];
 			snprintf(yd, sizeof(yd), "/mnt/sandbox/%s/download0/ytms", e->d_name);
 			if (exists(yd)) {  // YTMS: logs only "[player] opening streams" when a video starts, then CPU
@@ -589,6 +563,10 @@ void serve_one() {
 	if (!strncmp(req, "GET /quit", 9)) {
 		snprintf(body, sizeof(body), "PS5 OLED Protector stopping\n");
 		g_running = false;
+	} else if (!strncmp(req, "GET /test", 9)) {
+		g_test_until = time(nullptr) + kTestSeconds;
+		logf("test: standby screen and countdown for %d s (the PS5 stays on)", kTestSeconds);
+		snprintf(body, sizeof(body), "test: the standby screen shows now for %d s with a countdown; the PS5 will NOT turn off. Any button ends it.\n", kTestSeconds);
 	} else if (!strncmp(req, "GET /pause", 10)) {
 		if (FILE* f = fopen(kPauseFile, "w")) fclose(f);
 		snprintf(body, sizeof(body), "paused\n");
@@ -674,7 +652,7 @@ int main() {
 		g_rest_to_off = g_cfg.rest_to_off;
 		if (g_power != 1000) continue;
 		if (now >= next_video) {
-			check_video(g_cfg.thumbs);
+			check_video();
 			next_video = now + 2;
 		}
 		check_app();
@@ -694,11 +672,14 @@ int main() {
 			cfg       = g_cfg;
 		}
 		const standby::PowerStep step = standby::power_step(shown_for, cfg, game, paused, live);
+		const long test_left = static_cast<long>(g_test_until.load() - now);
+		const bool test      = test_left > 0;
+		const int  warn_left = test ? (test_left <= cfg.warn ? static_cast<int>(test_left) : 0) : step.warn_left;
 		char cmd[96];
-		snprintf(cmd, sizeof(cmd), "C %d %d %d %d %d", game ? cfg.game_idle : cfg.idle, video ? 1 : 0, paused ? 1 : 0,
-		         step.warn_left, game ? 1 : 0);
+		snprintf(cmd, sizeof(cmd), "C %d %d %d %d %d %d", game ? cfg.game_idle : cfg.idle, video ? 1 : 0, paused ? 1 : 0,
+		         warn_left, game ? 1 : 0, test ? 1 : 0);
 		if (strcmp(g_mod_build, kBuild) == 0 || !module_live(now)) send_ui(cmd);
-		if (step.off_now && now - last_off_try > 60) {
+		if (step.off_now && !test && now - last_off_try > 60) {
 			last_off_try = now;
 			char why[96];
 			snprintf(why, sizeof(why), "standby screen up for %ld s, no game open", shown_for);
