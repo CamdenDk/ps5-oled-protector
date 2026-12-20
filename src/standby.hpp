@@ -2,7 +2,7 @@
 // GPL-3.0. Injection and Mono approach from LiveShell (ZiZc3/LiveShell) and OnionHEN (aydencharles/onionHEN).
 #pragma once
 
-#define STANDBY_VERSION "1.0.1"
+#define STANDBY_VERSION "1.0.2"
 #define STANDBY_BUILD   STANDBY_VERSION "+1"  // module and payload must match: bump on every test build (no spaces)
 
 // UDP on 127.0.0.1 between the payload and the module (no files written from inside ShellUI).

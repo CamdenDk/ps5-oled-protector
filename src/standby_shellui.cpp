@@ -577,6 +577,7 @@ bool    g_force_dismissed = false;  // input during a test ends it
 time_t  g_active  = 0;  // last input or video
 
 void request_turn_off(const char* why);
+void setup_power(Obj appsys);
 
 void read_commands(time_t now) {
 	char buf[256];
@@ -701,6 +702,12 @@ void tick() {
 	const time_t now = time(nullptr);
 	if (g_rand == 0x9E3779B9u) g_rand ^= static_cast<uint32_t>(now);
 	if (g_active == 0) g_active = now;
+	static time_t power_at = 0;  // rest -> off setup: on this (UI) thread, 20 s after the first tick
+	if (power_at == 0) power_at = now + 20;
+	if (power_at > 0 && now >= power_at) {
+		power_at = -1;
+		setup_power(g_appsys);
+	}
 	read_commands(now);
 	watch_power_state(now);
 	if (pad_activity(now)) {
@@ -757,29 +764,37 @@ void Update_Hook(Obj self) {
 	g_update_orig(self);
 }
 
+// Where a hook's jump at the start of a method goes; 0 = the method does not start with a hook jump.
+uint64_t jump_target(uint64_t at) {
+	const uint8_t* c = reinterpret_cast<const uint8_t*>(at);
+	uint64_t       t = 0;
+	if (c[0] == 0xe9) {
+		int32_t rel = 0;
+		memcpy(&rel, c + 1, 4);
+		t = at + 5 + static_cast<int64_t>(rel);
+	} else if (c[0] == 0xff && c[1] == 0x25 && c[2] == 0 && c[3] == 0 && c[4] == 0 && c[5] == 0) {
+		memcpy(&t, c + 6, 8);
+	} else if (c[0] == 0x48 && c[1] == 0xb8 && c[10] == 0xff && c[11] == 0xe0) {
+		memcpy(&t, c + 2, 8);
+	}
+	return t;
+}
+
 // Hook a compiled method; if another tool (or an older module of ours) already did, chain in front of it
 // (logic from LiveShell, GPL-3.0). *orig gets what the hook must call to run the method as before.
+// A method that already starts with a hook jump is NEVER detoured over: InstallDetour can "succeed" there and
+// copy the other hook's jump into its trampoline without the address after it, and ShellUI crashes seconds
+// later (seen 2026-12-20 when a newer module of ours went in over an older one, and when ZhiThemes hooked
+// after us on a fresh boot).
 bool hook_method(uint64_t addr, void* hook, void** orig, const char* what) {
 	*orig = nullptr;
-	if (InstallDetour(addr, hook, orig) && *orig != nullptr) return true;
-	*orig = nullptr;
 	(void)sceKernelMprotect(reinterpret_cast<void*>(addr & ~static_cast<uint64_t>(0x3fff)), 0x8000, 0x7);
+	if (jump_target(addr) == 0) {
+		if (InstallDetour(addr, hook, orig) && *orig != nullptr) return true;
+		*orig = nullptr;
+	}
 	const uint8_t* b = reinterpret_cast<const uint8_t*>(addr);
 	ui_log("%s already hooked: starts %02x %02x %02x %02x %02x %02x", what, b[0], b[1], b[2], b[3], b[4], b[5]);
-	auto jump_target = [](uint64_t at) -> uint64_t {
-		const uint8_t* c = reinterpret_cast<const uint8_t*>(at);
-		uint64_t       t = 0;
-		if (c[0] == 0xe9) {
-			int32_t rel = 0;
-			memcpy(&rel, c + 1, 4);
-			t = at + 5 + static_cast<int64_t>(rel);
-		} else if (c[0] == 0xff && c[1] == 0x25 && c[2] == 0 && c[3] == 0 && c[4] == 0 && c[5] == 0) {
-			memcpy(&t, c + 6, 8);
-		} else if (c[0] == 0x48 && c[1] == 0xb8 && c[10] == 0xff && c[11] == 0xe0) {
-			memcpy(&t, c + 2, 8);
-		}
-		return t;
-	};
 	uint64_t next = jump_target(addr);
 	// The other hook is "jmp [rip+0] <address>": point that address at us, and call the old one after.
 	if (next != 0 && b[0] == 0xff && b[1] == 0x25 && b[2] == 0 && b[3] == 0 && b[4] == 0 && b[5] == 0) {
@@ -796,7 +811,7 @@ bool hook_method(uint64_t addr, void* hook, void** orig, const char* what) {
 	}
 	for (int depth = 0; next != 0 && depth < 3; ++depth) {
 		(void)sceKernelMprotect(reinterpret_cast<void*>(next & ~static_cast<uint64_t>(0x3fff)), 0x8000, 0x7);
-		if (InstallDetour(next, hook, orig) && *orig != nullptr) {
+		if (jump_target(next) == 0 && InstallDetour(next, hook, orig) && *orig != nullptr) {
 			ui_log("%s: chained after the other hook at %#lx", what, static_cast<unsigned long>(next));
 			return true;
 		}
@@ -809,6 +824,49 @@ bool hook_method(uint64_t addr, void* hook, void** orig, const char* what) {
 
 bool hook_update(uint64_t addr) {
 	return hook_method(addr, reinterpret_cast<void*>(&Update_Hook), reinterpret_cast<void**>(&g_update_orig), "Update");
+}
+
+// ZhiThemes hooks Application.Update too, and must go first: if we are first and it hooks over us, ShellUI
+// crashes ~13 s later (fresh boots on 2026-12-20). With ZhiThemes on the console, wait until Update starts with
+// its hook and the first bytes have stayed the same for 6 s (it hooks Update twice), then chain in front.
+// ZhiThemes not loading (its safe mode) = hook anyway after 90 s.
+bool zhithemes_here() {  // its theme web server (4444) runs inside ShellUI; /data is not visible from here
+	if (access("/data/ZhiThemes", F_OK) == 0) return true;
+	const int s = socket(AF_INET, SOCK_STREAM, 0);
+	if (s < 0) return false;
+	sockaddr_in a {};
+	a.sin_family      = AF_INET;
+	a.sin_port        = htons(4444);
+	a.sin_addr.s_addr = htonl(INADDR_LOOPBACK);
+	const bool ok = connect(s, reinterpret_cast<sockaddr*>(&a), sizeof(a)) == 0;
+	close(s);
+	return ok;
+}
+
+void wait_for_zhithemes(uint64_t addr) {
+	if (!zhithemes_here()) {
+		ui_log("ZhiThemes not in this ShellUI: hooking Update now");
+		return;
+	}
+	(void)sceKernelMprotect(reinterpret_cast<void*>(addr & ~static_cast<uint64_t>(0x3fff)), 0x8000, 0x7);
+	uint8_t last[16];
+	memcpy(last, reinterpret_cast<const void*>(addr), sizeof(last));
+	int stable = 0;
+	for (int i = 0; i < 360; i++) {  // 0.25 s steps, 90 s
+		usleep(250 * 1000);
+		uint8_t now[16];
+		memcpy(now, reinterpret_cast<const void*>(addr), sizeof(now));
+		if (memcmp(now, last, sizeof(now)) != 0) {
+			memcpy(last, now, sizeof(last));
+			stable = 0;
+			continue;
+		}
+		if (jump_target(addr) != 0 && ++stable >= 24) {
+			ui_log("Update hooked by ZhiThemes and settled (%.1f s): going in after it", (i + 1) * 0.25);
+			return;
+		}
+	}
+	ui_log("ZhiThemes never hooked Update within 90 s: hooking anyway");
 }
 
 // PowerManager: log its power methods once (to see the paths on new firmwares), hook RequestShutdown, watch state.
@@ -892,8 +950,10 @@ extern "C" int main(int argc, char const* argv[]) {
 	Obj   update = app != nullptr ? mono_class_get_method_from_name(app, "Update", 0) : nullptr;
 	void* addr   = update != nullptr ? mono_compile_method(update) : nullptr;
 	if (addr == nullptr) done(false, "setup failed: Application.Update not found");
+	// setup_power (PowerManager class init, RequestShutdown hook) runs later on the UI thread, from tick():
+	// done here, on this thread, during ShellUI's start it crashed ShellUI on fresh boots (2026-12-20).
+	wait_for_zhithemes(reinterpret_cast<uint64_t>(addr));
 	if (!hook_update(reinterpret_cast<uint64_t>(addr))) done(false, "setup failed: could not hook Application.Update");
-	setup_power(g_appsys);
 	done(true, "module ready");
 	return 0;
 }

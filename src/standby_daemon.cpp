@@ -470,10 +470,18 @@ bool shellui_libs_ready(pid_t pid) {
 
 // Another module in this ShellUI that must hook first: ZhiThemes (its theme web server on 4444 runs inside
 // ShellUI, so it answers only once ZhiThemes is in). Waits at most 90 s from the first sight of this ShellUI.
+// Its own start (injection, Home reload, theme) must be over first: two modules going into a fresh ShellUI within
+// a second or two crashed it ~16 s later on 2026-12-20 ("something went wrong with the system software"), so
+// inject only once 4444 has answered for 45 s in a row.
+time_t g_zt_up_since = 0;
 bool others_ready(time_t now) {
 	if (!exists("/data/ZhiThemes")) return true;
-	if (tcp_answers(4444)) return true;
-	return now - g_ui_first_seen >= 90;
+	if (!tcp_answers(4444)) {
+		g_zt_up_since = 0;
+		return now - g_ui_first_seen >= 120;
+	}
+	if (g_zt_up_since == 0) g_zt_up_since = now;
+	return now - g_zt_up_since >= 45;
 }
 
 void manage_module(time_t now) {
@@ -487,6 +495,7 @@ void manage_module(time_t now) {
 		g_ui_pid        = pid;
 		g_ui_first_seen = now;
 		g_attempts      = 0;
+		g_zt_up_since   = 0;
 	}
 	if (module_live(now)) {
 		if (strcmp(g_mod_build, kBuild) == 0) {
