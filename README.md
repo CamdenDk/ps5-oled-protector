@@ -1,9 +1,5 @@
 <div align="center">
 
-<img src="docs/standby-demo.gif" alt="PS5 OLED Protector: the PS5 home screen fades into the black standby screen with a gliding clock and date, a power-off countdown runs, then the home screen comes back" width="900">
-
-<sub>Real capture from a PS5 (2.5x speed): Home fades into the standby screen, the clock glides, the power-off countdown runs, then the picture comes back. Recorded in test mode, so the PS5 stayed on.</sub>
-
 # PS5 OLED Protector
 
 **OLED burn-in protection for jailbroken PS5s: a smart standby screen, auto power-off, and no more rest mode.**<br>
@@ -16,6 +12,13 @@ It knows when you're watching a video and when you're actually away, never turns
 [![Stars](https://img.shields.io/github/stars/CamdenDk/ps5-oled-protector?style=flat-square&color=FFD60A&label=stars)](https://github.com/CamdenDk/ps5-oled-protector/stargazers)
 
 <a href="https://ko-fi.com/camdendk"><img src="https://ko-fi.com/img/githubbutton_sm.svg" alt="Support me on Ko-fi"></a> <a href="https://buymeacoffee.com/camdendk"><img src="https://cdn.buymeacoffee.com/buttons/v2/default-yellow.png" alt="Buy Me a Coffee" height="30"></a>
+
+<br>
+
+<img src="docs/standby-demo.gif" alt="PS5 OLED Protector: the PS5 home screen fades into the black standby screen with a gliding clock and date, a power-off countdown runs, then the home screen comes back" width="900">
+
+<sub>Real capture from a PS5 (2.5x speed): Home fades into the standby screen, the clock glides, the power-off countdown runs, then the picture comes back. Recorded in test mode, so the PS5 stayed on.</sub>
+
 
 [**Download**](../../releases/latest) · [What it does](#what-it-does) · [Features](#features) · [How to use it](#how-to-use-it) · [Settings](#settings) · [Credits](#credits)
 
