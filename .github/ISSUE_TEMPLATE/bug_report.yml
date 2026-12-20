@@ -1,0 +1,40 @@
+name: Bug report
+description: Something in PS5 OLED Protector isn't working
+labels: [bug]
+body:
+  - type: input
+    id: version
+    attributes:
+      label: PS5 OLED Protector version
+      placeholder: e.g. 1.0.0 (shown on http://<ps5-ip>:8110/)
+    validations:
+      required: true
+  - type: input
+    id: firmware
+    attributes:
+      label: PS5 firmware
+      placeholder: e.g. 13.60
+    validations:
+      required: true
+  - type: input
+    id: others
+    attributes:
+      label: Other payloads loaded
+      description: Especially home-screen mods (ZhiThemes, etaHEN, OnionHEN, LiveShell) and the order they load in.
+  - type: textarea
+    id: what
+    attributes:
+      label: What happened?
+      description: What you expected, what happened instead, and the app or game if relevant.
+    validations:
+      required: true
+  - type: textarea
+    id: steps
+    attributes:
+      label: Steps to reproduce
+      placeholder: "1. Open ...\n2. Leave the controller for ...\n3. ..."
+  - type: textarea
+    id: extra
+    attributes:
+      label: Log and status
+      description: Attach /data/standby/standby.log and the text of http://<ps5-ip>:8110/ if you can.
