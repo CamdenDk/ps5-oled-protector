@@ -328,10 +328,24 @@ void check_app() {
 std::atomic<unsigned> g_power {1000};
 std::atomic<bool>     g_rest_to_off {true};
 
-void power_off(const char* why) {
-	logf("turning the PS5 off: %s", why);
+void power_off_service(const char* why) {
+	logf("turning the PS5 off (system service): %s", why);
 	const int rc = sceSystemServiceRequestPowerOff();
 	logf("power off request rc=0x%x", rc);
+}
+
+bool module_ready_for_off();
+void send_ui(const char* text);
+
+// sceSystemServiceRequestPowerOff returns 0 and does nothing on 13.60: the module turns the PS5 off through
+// ShellUI's PowerManager instead; the service call is only used when no module of this build is running.
+void power_off(const char* why) {
+	if (module_ready_for_off()) {
+		logf("turning the PS5 off: %s", why);
+		send_ui("O");
+	} else {
+		power_off_service(why);
+	}
 }
 
 void* power_thread(void*) {
@@ -405,6 +419,8 @@ void read_module() {
 		buf[n] = 0;
 		if (buf[0] == 'L') {
 			logf("ui: %s", buf + 2);
+		} else if (buf[0] == 'P') {  // the module's PowerManager call failed: last try
+			power_off_service("the home screen could not turn it off");
 		} else if (buf[0] == 'S') {
 			int  shown = 0, pad = 0;
 			long since = 0, input = 0;
@@ -423,6 +439,10 @@ void read_module() {
 }
 
 bool module_live(time_t now) { return g_mod_seen != 0 && now - g_mod_seen <= 5; }
+bool module_ready_for_off() {
+	std::lock_guard<std::mutex> lock(g_lock);
+	return module_live(time(nullptr)) && strcmp(g_mod_build, kBuild) == 0;
+}
 
 bool tcp_answers(int port) {
 	const int s = socket(AF_INET, SOCK_STREAM, 0);
@@ -676,8 +696,8 @@ int main() {
 		const bool test      = test_left > 0;
 		const int  warn_left = test ? (test_left <= cfg.warn ? static_cast<int>(test_left) : 0) : step.warn_left;
 		char cmd[96];
-		snprintf(cmd, sizeof(cmd), "C %d %d %d %d %d %d", game ? cfg.game_idle : cfg.idle, video ? 1 : 0, paused ? 1 : 0,
-		         warn_left, game ? 1 : 0, test ? 1 : 0);
+		snprintf(cmd, sizeof(cmd), "C %d %d %d %d %d %d %d", game ? cfg.game_idle : cfg.idle, video ? 1 : 0, paused ? 1 : 0,
+		         warn_left, game ? 1 : 0, test ? 1 : 0, cfg.rest_to_off ? 1 : 0);
 		if (strcmp(g_mod_build, kBuild) == 0 || !module_live(now)) send_ui(cmd);
 		if (step.off_now && !test && now - last_off_try > 60) {
 			last_off_try = now;

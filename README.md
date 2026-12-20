@@ -5,7 +5,7 @@
 **OLED burn-in protection for jailbroken PS5s: a smart standby screen, auto power-off, and no more rest mode.**<br>
 It knows when you're watching a video and when you're actually away, never turns the console off during a game, and catches rest mode before it can end your jailbreak.
 
-![Version](https://img.shields.io/badge/version-1.0.0-34D399?style=flat-square)
+![Version](https://img.shields.io/badge/version-1.0.1-34D399?style=flat-square)
 ![Firmware](https://img.shields.io/badge/tested%20on-13.60-0A84FF?style=flat-square)
 ![Install](https://img.shields.io/badge/install-one%20ELF-0A84FF?style=flat-square)
 ![Licence](https://img.shields.io/badge/licence-GPL--3.0-3A3A3A?style=flat-square)
@@ -119,7 +119,7 @@ A paused video counts as "not playing", so pausing a film and leaving still prot
 
 1. Download `ps5-oled-protector.elf` from the [latest release](../../releases/latest).
 2. Jailbreak your PS5 as usual, then send the ELF with your payload loader. With **Payload Manager**: open its page, upload `ps5-oled-protector.elf`, then press load on it. Any ELF loader works (for example sending it to the loader port from a PC).
-3. A notification says **PS5 OLED Protector 1.0.0 loaded**. It's running now.
+3. A notification says **PS5 OLED Protector 1.0.1 loaded**. It's running now.
 
 ### 2. Make it load with the PS5 (recommended)
 
@@ -184,6 +184,13 @@ PS5 OLED Protector is two programs in one ELF:
 
 - **`ps5-oled-protector.elf`** (the payload, `src/standby_daemon.cpp`): injects the module, decides the idle time, detects video and games, runs the power-off countdown and the rest-to-off guard, serves the status page.
 - **`standby_shellui.elf`** (embedded, `src/standby_shellui.cpp`): runs inside SceShellUI, the only process that can read the controller over a game and draw above every app. It detours `Sce.PlayStation.PUI.Application.Update` for a per-frame tick, reads the pad on its own handle and draws the standby screen with ShellUI's own UI2 widgets on the `SystemOverlay` layer.
+
+**Power-off and rest.** On 13.60, `sceSystemServiceRequestPowerOff` from a payload returns 0 and does nothing, and the system power flag (`SceSystemStateMgrInfo`) only reads "rest" once the console is already asleep, when no power-off request is honoured. So the module does both inside ShellUI:
+
+- It detours `Sce.Vsh.ShellUI.AppSystem.PowerManager.RequestShutdown(object, int)` (the rest request) and drops it while the payload is running with `rest_to_off=1`.
+- It turns the PS5 off with `PowerManager.RequestStateChange(3, null, 0, -1, -1)` on the UI thread (as ZhiThemes' Turn Off button does), for both a caught rest request and the idle power-off.
+- It watches PowerManager's `CurrentState` for other ways into rest.
+- The payload's power-flag guard and the system-service call stay as fallbacks.
 
 They talk over UDP on `127.0.0.1` (ports 9077 and 9078). The decision logic (settings, game rules, power-off steps, player log parsing) is in `src/standby_logic.hpp` with host tests in `tests/`.
 

@@ -112,6 +112,14 @@ void (*mono_runtime_object_init)(Obj obj);
 Obj (*mono_string_new)(Obj domain, const char* text);
 void* (*mono_object_unbox)(Obj obj);
 void* (*mono_compile_method)(Obj method);
+// optional: rest -> power off and its log lines
+Obj (*mono_class_get_methods)(Obj klass, void** iter);
+const char* (*mono_method_get_name)(Obj method);
+Obj (*mono_method_signature)(Obj method);
+uint32_t (*mono_signature_get_param_count)(Obj sig);
+Obj (*mono_class_get_field_from_name)(Obj klass, const char* name);
+Obj (*mono_class_vtable)(Obj domain, Obj klass);
+void (*mono_field_static_get_value)(Obj vtable, Obj field, void* value);
 
 Obj g_domain = nullptr;
 Obj g_pui    = nullptr;  // Sce.PlayStation.PUI.dll
@@ -147,6 +155,14 @@ bool resolve_all() {
 		RESOLVE(mono_string_new);
 		RESOLVE(mono_object_unbox);
 		RESOLVE(mono_compile_method);
+		bool optional = true;  // missing ones only turn off the PowerManager log/watch
+		(void)(optional &= resolve(lib, mono_class_get_methods, "mono_class_get_methods"));
+		(void)(optional &= resolve(lib, mono_method_get_name, "mono_method_get_name"));
+		(void)(optional &= resolve(lib, mono_method_signature, "mono_method_signature"));
+		(void)(optional &= resolve(lib, mono_signature_get_param_count, "mono_signature_get_param_count"));
+		(void)(optional &= resolve(lib, mono_class_get_field_from_name, "mono_class_get_field_from_name"));
+		(void)(optional &= resolve(lib, mono_class_vtable, "mono_class_vtable"));
+		(void)(optional &= resolve(lib, mono_field_static_get_value, "mono_field_static_get_value"));
 	}
 	return ok;
 }
@@ -552,12 +568,15 @@ struct Command {
 	int    idle = 60;
 	bool   hold = false, off = false, game = false, force = false;  // force = test mode: show now
 	int    warn = 0;
+	bool   rest_to_off = true;
 	time_t at   = 0;  // when it arrived; older than 10 s = the payload is gone, defaults apply
 };
 Command g_cmd;
 bool    g_retired = false;
 bool    g_force_dismissed = false;  // input during a test ends it
 time_t  g_active  = 0;  // last input or video
+
+void request_turn_off(const char* why);
 
 void read_commands(time_t now) {
 	char buf[256];
@@ -566,8 +585,9 @@ void read_commands(time_t now) {
 		if (n <= 0) break;
 		buf[n] = 0;
 		if (buf[0] == 'C') {
-			int idle = 60, hold = 0, off = 0, warn = 0, game = 0, force = 0;
-			if (sscanf(buf + 1, "%d %d %d %d %d %d", &idle, &hold, &off, &warn, &game, &force) >= 4) {
+			int idle = 60, hold = 0, off = 0, warn = 0, game = 0, force = 0, rest_off = 1;
+			if (sscanf(buf + 1, "%d %d %d %d %d %d %d", &idle, &hold, &off, &warn, &game, &force, &rest_off) >= 4) {
+				g_cmd.rest_to_off = rest_off != 0;
 				g_cmd.idle = idle >= 10 ? idle : 10;
 				g_cmd.hold = hold != 0;
 				g_cmd.off  = off != 0;
@@ -578,6 +598,8 @@ void read_commands(time_t now) {
 			}
 		} else if (buf[0] == 'R') {
 			g_retired = true;
+		} else if (buf[0] == 'O') {
+			request_turn_off("the payload asked");
 		}
 	}
 	if (g_cmd.at != 0 && now - g_cmd.at > 10) {  // payload gone: plain input timer, nothing held
@@ -595,6 +617,73 @@ void send_status(time_t last_input) {
 int    g_frames = 0;
 time_t g_last_input = 0, g_last_status = 0;
 
+// ---- rest -> power off, inside ShellUI ---------------------------------------------------------------
+// The system power flag only reads "rest" once the PS5 is already asleep, and a power-off request is ignored
+// then (seen on 13.60). ShellUI's PowerManager is where rest is asked for (ZhiThemes' Rest Mode button calls
+// RequestShutdown(object reason, int appId)), so the module catches it there, asks the payload to turn the PS5
+// off while it is still awake, and drops the rest request. If the payload isn't running, rest goes ahead.
+// Turning off: sceSystemServiceRequestPowerOff from the payload returns 0 and does nothing (13.60), so the module
+// asks ShellUI's PowerManager, the way ZhiThemes' Turn Off button does: RequestStateChange(3, reason null, boot 0,
+// user -1, app -1), run on the UI thread ~0.4 s after the request (a menu that asked closes first).
+Obj    g_pm_vtable = nullptr, g_pm_state = nullptr;  // PowerManager.<CurrentState>k__BackingField (static)
+Obj    g_pm_state_change = nullptr;                  // PowerManager.RequestStateChange/5
+time_t g_off_asked = 0;
+int    g_off_pending = 0;  // frames until the turn-off runs; 0 = none
+
+bool payload_live(time_t now) { return !g_retired && g_sock >= 0 && g_cmd.at != 0 && now - g_cmd.at <= 10; }
+
+void request_turn_off(const char* why) {
+	if (g_off_pending == 0) g_off_pending = 24;
+	ui_log("turn off requested: %s", why);
+}
+
+void run_turn_off() {
+	bool ok = false;
+	if (g_pm_state_change != nullptr) {
+		int32_t state = 3, boot = 0, user = -1, app = -1;
+		void*   args[5] = {&state, nullptr, &boot, &user, &app};
+		Obj     exc     = nullptr;
+		Obj     ret     = mono_runtime_invoke(g_pm_state_change, nullptr, args, &exc);
+		ok              = ret != nullptr && exc == nullptr && *static_cast<bool*>(mono_object_unbox(ret));
+		ui_log("PowerManager.RequestStateChange(3) -> %s%s", ok ? "true" : "false", exc != nullptr ? " (exception)" : "");
+	} else {
+		ui_log("PowerManager.RequestStateChange not found");
+	}
+	if (!ok) send_to_daemon("P", 1);  // the payload's own way, as a last try
+}
+
+bool ask_power_off(time_t now, const char* why) {
+	if (!g_cmd.rest_to_off || !payload_live(now)) return false;
+	if (now - g_off_asked >= 20) {
+		g_off_asked = now;
+		ui_log("%s: turning the PS5 off instead of rest", why);
+		request_turn_off("rest mode was requested");
+	}
+	return true;
+}
+
+using ShutdownFn = bool (*)(Obj reason, int app_id);
+ShutdownFn g_shutdown_orig = nullptr;
+
+bool RequestShutdown_Hook(Obj reason, int app_id) {
+	if (ask_power_off(time(nullptr), "rest mode requested (PowerManager.RequestShutdown)")) return true;
+	ui_log("rest mode requested: let through (%s)", g_cmd.rest_to_off ? "payload not running" : "rest_to_off=0");
+	return g_shutdown_orig(reason, app_id);
+}
+
+// Any other way into rest (timer, HDMI-CEC) still changes PowerManager's state: 1 restarting, 2/3 off or rest
+// (names and values disagree between builds; a power-off request while turning off anyway is harmless).
+void watch_power_state(time_t now) {
+	static int32_t last = 0;
+	if (g_pm_vtable == nullptr || g_pm_state == nullptr) return;
+	int32_t v = 0;
+	mono_field_static_get_value(g_pm_vtable, g_pm_state, &v);
+	if (v == last) return;
+	ui_log("ShellUI power state %d -> %d", last, v);
+	last = v;
+	if (v == 2 || v == 3) (void)ask_power_off(now, "ShellUI power state changed");
+}
+
 void tick() {
 	Obj root = nullptr;
 	static bool cleaned = false;
@@ -606,12 +695,14 @@ void tick() {
 		}
 	}
 	if (g_shown && (root != nullptr || (root = overlay_root()) != nullptr)) animate(root);
+	if (g_off_pending > 0 && --g_off_pending == 0) run_turn_off();
 	if (++g_frames < 6) return;  // input and state every ~0.1 s
 	g_frames = 0;
 	const time_t now = time(nullptr);
 	if (g_rand == 0x9E3779B9u) g_rand ^= static_cast<uint32_t>(now);
 	if (g_active == 0) g_active = now;
 	read_commands(now);
+	watch_power_state(now);
 	if (pad_activity(now)) {
 		g_active = now;
 		if (!g_blind) {
@@ -666,15 +757,15 @@ void Update_Hook(Obj self) {
 	g_update_orig(self);
 }
 
-// Hook Application.Update; if another tool already did, chain after it (logic from LiveShell, GPL-3.0).
-bool hook_update(uint64_t update_addr) {
-	if (InstallDetour(update_addr, reinterpret_cast<void*>(&Update_Hook), reinterpret_cast<void**>(&g_update_orig)) &&
-	    g_update_orig != nullptr)
-		return true;
-	g_update_orig = nullptr;
-	(void)sceKernelMprotect(reinterpret_cast<void*>(update_addr & ~static_cast<uint64_t>(0x3fff)), 0x8000, 0x7);
-	const uint8_t* b = reinterpret_cast<const uint8_t*>(update_addr);
-	ui_log("Update already hooked: starts %02x %02x %02x %02x %02x %02x", b[0], b[1], b[2], b[3], b[4], b[5]);
+// Hook a compiled method; if another tool (or an older module of ours) already did, chain in front of it
+// (logic from LiveShell, GPL-3.0). *orig gets what the hook must call to run the method as before.
+bool hook_method(uint64_t addr, void* hook, void** orig, const char* what) {
+	*orig = nullptr;
+	if (InstallDetour(addr, hook, orig) && *orig != nullptr) return true;
+	*orig = nullptr;
+	(void)sceKernelMprotect(reinterpret_cast<void*>(addr & ~static_cast<uint64_t>(0x3fff)), 0x8000, 0x7);
+	const uint8_t* b = reinterpret_cast<const uint8_t*>(addr);
+	ui_log("%s already hooked: starts %02x %02x %02x %02x %02x %02x", what, b[0], b[1], b[2], b[3], b[4], b[5]);
 	auto jump_target = [](uint64_t at) -> uint64_t {
 		const uint8_t* c = reinterpret_cast<const uint8_t*>(at);
 		uint64_t       t = 0;
@@ -689,32 +780,80 @@ bool hook_update(uint64_t update_addr) {
 		}
 		return t;
 	};
-	uint64_t next = jump_target(update_addr);
-	// The other tool's hook is "jmp [rip+0] <address>": point that address at us, and call the old one after.
+	uint64_t next = jump_target(addr);
+	// The other hook is "jmp [rip+0] <address>": point that address at us, and call the old one after.
 	if (next != 0 && b[0] == 0xff && b[1] == 0x25 && b[2] == 0 && b[3] == 0 && b[4] == 0 && b[5] == 0) {
-		g_update_orig       = reinterpret_cast<UpdateFn>(next);
-		const uint64_t mine = reinterpret_cast<uint64_t>(&Update_Hook);
-		memcpy(reinterpret_cast<void*>(update_addr + 6), &mine, sizeof(mine));
+		*orig               = reinterpret_cast<void*>(next);
+		const uint64_t mine = reinterpret_cast<uint64_t>(hook);
+		memcpy(reinterpret_cast<void*>(addr + 6), &mine, sizeof(mine));
 		uint64_t now = 0;
-		memcpy(&now, reinterpret_cast<const void*>(update_addr + 6), sizeof(now));
+		memcpy(&now, reinterpret_cast<const void*>(addr + 6), sizeof(now));
 		if (now == mine) {
-			ui_log("chained in front of the other hook (%#lx)", static_cast<unsigned long>(next));
+			ui_log("%s: chained in front of the other hook (%#lx)", what, static_cast<unsigned long>(next));
 			return true;
 		}
-		g_update_orig = nullptr;
+		*orig = nullptr;
 	}
 	for (int depth = 0; next != 0 && depth < 3; ++depth) {
 		(void)sceKernelMprotect(reinterpret_cast<void*>(next & ~static_cast<uint64_t>(0x3fff)), 0x8000, 0x7);
-		if (InstallDetour(next, reinterpret_cast<void*>(&Update_Hook), reinterpret_cast<void**>(&g_update_orig)) &&
-		    g_update_orig != nullptr) {
-			ui_log("chained after the other hook at %#lx", static_cast<unsigned long>(next));
+		if (InstallDetour(next, hook, orig) && *orig != nullptr) {
+			ui_log("%s: chained after the other hook at %#lx", what, static_cast<unsigned long>(next));
 			return true;
 		}
-		g_update_orig = nullptr;
-		next          = jump_target(next);
+		*orig = nullptr;
+		next  = jump_target(next);
 	}
-	ui_log("Update hook FAILED: %s", DetourLastError());
+	ui_log("%s hook FAILED: %s", what, DetourLastError());
 	return false;
+}
+
+bool hook_update(uint64_t addr) {
+	return hook_method(addr, reinterpret_cast<void*>(&Update_Hook), reinterpret_cast<void**>(&g_update_orig), "Update");
+}
+
+// PowerManager: log its power methods once (to see the paths on new firmwares), hook RequestShutdown, watch state.
+void setup_power(Obj appsys) {
+	Obj pm = mono_class_from_name(appsys, "Sce.Vsh.ShellUI.AppSystem", "PowerManager");
+	if (pm == nullptr) {
+		ui_log("rest -> off: PowerManager not found (the payload's fallback stays)");
+		return;
+	}
+	if (mono_class_get_methods != nullptr && mono_method_get_name != nullptr && mono_method_signature != nullptr &&
+	    mono_signature_get_param_count != nullptr) {
+		char  line[360] = "PowerManager:";
+		void* iter      = nullptr;
+		while (Obj m = mono_class_get_methods(pm, &iter)) {
+			const char* n = mono_method_get_name(m);
+			if (n == nullptr || (!strstr(n, "Request") && !strstr(n, "Shutdown") && !strstr(n, "Standby") && !strstr(n, "Suspend") &&
+			                     !strstr(n, "Rest") && !strstr(n, "Off") && !strstr(n, "State")))
+				continue;
+			Obj  sig = mono_method_signature(m);
+			char item[96];
+			snprintf(item, sizeof(item), " %s/%u", n, sig != nullptr ? mono_signature_get_param_count(sig) : 99u);
+			if (strlen(line) + strlen(item) >= sizeof(line) - 1) {
+				ui_log("%s", line);
+				snprintf(line, sizeof(line), "PowerManager:");
+			}
+			strncat(line, item, sizeof(line) - strlen(line) - 1);
+		}
+		ui_log("%s", line);
+	}
+	if (mono_class_get_field_from_name != nullptr && mono_class_vtable != nullptr && mono_field_static_get_value != nullptr) {
+		g_pm_state  = mono_class_get_field_from_name(pm, "<CurrentState>k__BackingField");
+		g_pm_vtable = g_pm_state != nullptr ? mono_class_vtable(g_domain, pm) : nullptr;
+		if (g_pm_vtable == nullptr) ui_log("rest -> off: PowerManager state not readable");
+	}
+	g_pm_state_change = mono_class_get_method_from_name(pm, "RequestStateChange", 5);
+	if (g_pm_state_change == nullptr) ui_log("PowerManager.RequestStateChange/5 not found: turning off uses the payload's way");
+	Obj   m    = mono_class_get_method_from_name(pm, "RequestShutdown", 2);
+	void* addr = m != nullptr ? mono_compile_method(m) : nullptr;
+	if (addr == nullptr) {
+		ui_log("rest -> off: PowerManager.RequestShutdown/2 not found");
+		return;
+	}
+	if (hook_method(reinterpret_cast<uint64_t>(addr), reinterpret_cast<void*>(&RequestShutdown_Hook),
+	                reinterpret_cast<void**>(&g_shutdown_orig), "RequestShutdown"))
+		ui_log("rest -> off: PowerManager.RequestShutdown hooked");
 }
 
 }  // namespace
@@ -754,6 +893,7 @@ extern "C" int main(int argc, char const* argv[]) {
 	void* addr   = update != nullptr ? mono_compile_method(update) : nullptr;
 	if (addr == nullptr) done(false, "setup failed: Application.Update not found");
 	if (!hook_update(reinterpret_cast<uint64_t>(addr))) done(false, "setup failed: could not hook Application.Update");
+	setup_power(g_appsys);
 	done(true, "module ready");
 	return 0;
 }
