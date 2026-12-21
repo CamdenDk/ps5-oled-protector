@@ -18,7 +18,7 @@ using namespace standby;
 int main() {
 	// config
 	Config c;
-	CHECK(c.idle == 60 && c.game_idle == 180 && c.power_off == 300 && c.warn == 30 && c.rest_to_off);
+	CHECK(c.idle == 60 && c.game_idle == 180 && c.power_off == 600 && c.warn == 30 && c.rest_to_off);
 	parse_config("# comment\nidle = 90  # x\ngame_idle=5\npower_off=0\nrest_to_off=0\r\nmedia_apps= AAAA00001, BBBB00002\nbogus=1\n", c);
 	CHECK(c.idle == 90);
 	CHECK(c.game_idle == 10);  // clamped
@@ -39,15 +39,15 @@ int main() {
 	CHECK(is_game("FAKE77031", media));
 
 	// power-off steps
-	Config p;  // 300 s, warn 30
+	Config p;  // 600 s, warn 30
 	CHECK(!power_step(-1, p, false, false, true).off_now);
 	CHECK(power_step(100, p, false, false, true).warn_left == 0);
-	CHECK(power_step(270, p, false, false, true).warn_left == 30);
-	CHECK(power_step(299, p, false, false, true).warn_left == 1);
-	CHECK(power_step(300, p, false, false, true).off_now);
-	CHECK(!power_step(400, p, true, false, true).off_now);   // game open
-	CHECK(!power_step(400, p, false, true, true).off_now);   // paused
-	CHECK(!power_step(400, p, false, false, false).off_now); // module gone
+	CHECK(power_step(570, p, false, false, true).warn_left == 30);
+	CHECK(power_step(599, p, false, false, true).warn_left == 1);
+	CHECK(power_step(600, p, false, false, true).off_now);
+	CHECK(!power_step(700, p, true, false, true).off_now);   // game open
+	CHECK(!power_step(700, p, false, true, true).off_now);   // paused
+	CHECK(!power_step(700, p, false, false, false).off_now); // module gone
 	Config never;
 	never.power_off = 0;
 	CHECK(!power_step(99999, never, false, false, true).off_now);

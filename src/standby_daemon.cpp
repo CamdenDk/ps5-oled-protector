@@ -128,7 +128,7 @@ constexpr const char* kDefaultConfig =
     "# PS5 OLED Protector settings. Saved changes apply within a few seconds.\n"
     "idle=60            # seconds without input before the standby screen shows (Home, apps, video apps)\n"
     "game_idle=180      # the same while a game is open (game cutscenes can't be detected)\n"
-    "power_off=300      # seconds the standby screen shows before the PS5 turns off; 0 = never. Never while a game is open\n"
+    "power_off=600      # seconds the standby screen shows before the PS5 turns off; 0 = never. Never while a game is open\n"
     "warn=30            # countdown on the standby screen before turning off (any button cancels)\n"
     "rest_to_off=1      # 1 = when the PS5 starts going into rest mode, turn it off instead\n"
     "media_apps=PPSA98260,PPSA74126,PPSA01651,YTMS00000   # video apps (not games): SmartTube, Stremio Plus, YouTube, YTMS\n";

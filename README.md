@@ -5,7 +5,7 @@
 **OLED burn-in protection for jailbroken PS5s: a smart standby screen, auto power-off, and no more rest mode.**<br>
 It knows when you're watching a video and when you're actually away, never turns the console off during a game, and catches rest mode before it can end your jailbreak.
 
-![Version](https://img.shields.io/badge/version-1.0.4-34D399?style=flat-square)
+![Version](https://img.shields.io/badge/version-1.0.5-34D399?style=flat-square)
 ![Firmware](https://img.shields.io/badge/tested%20on-13.60-0A84FF?style=flat-square)
 ![Install](https://img.shields.io/badge/install-one%20ELF-0A84FF?style=flat-square)
 ![Licence](https://img.shields.io/badge/licence-GPL--3.0-3A3A3A?style=flat-square)
@@ -54,7 +54,7 @@ It's a standalone payload: it works on its own, and it's built to sit next to ot
 | **No input for 1 minute** (Home, menus, apps) | Shows the standby screen. Any button or stick brings the picture back. |
 | **A game is open** | Waits 3 minutes instead, so most cutscenes play through. **Never turns the PS5 off** while a game is open, even one suspended behind the home screen. |
 | **A video is playing** | Holds the standby screen off for as long as it plays: official apps that use the PS5's own video player, plus SmartTube, Stremio Plus and YTMS. Pause it and walk away, and standby comes on as normal. |
-| **Standby screen up for 5 minutes, no game open** | Shows a 30 second countdown on the standby screen, then turns the PS5 off. Any button cancels. |
+| **Standby screen up for 10 minutes, no game open** | Shows a 30 second countdown on the standby screen, then turns the PS5 off. Any button cancels. |
 | **The PS5 starts going into rest mode** | Turns it off instead: from the power menu, a rest timer, or the TV switching off over HDMI-CEC. |
 
 Every time above can be changed (see [Settings](#settings)).
@@ -89,7 +89,7 @@ A paused video counts as "not playing", so pausing a film and leaving still prot
 
 ### Power off instead of rest
 
-- **Idle power-off**: after the standby screen has been up for 5 minutes with no game open, the PS5 turns fully off (the same as Power > Turn Off PS5), with an on-screen countdown first.
+- **Idle power-off**: after the standby screen has been up for 10 minutes with no game open, the PS5 turns fully off (the same as Power > Turn Off PS5), with an on-screen countdown first.
 - **Never during a game**: any open game (including unknown homebrew) blocks the power-off, so unsaved progress is safe. Video apps don't block it.
 - **Rest mode becomes power-off**: rest mode ends the jailbreak, so when the PS5 starts entering it, PS5 OLED Protector asks for a full power-off instead. Your TV and soundbar links over HDMI keep working as before.
 
@@ -119,7 +119,7 @@ A paused video counts as "not playing", so pausing a film and leaving still prot
 
 1. Download `ps5-oled-protector.elf` from the [latest release](../../releases/latest).
 2. Jailbreak your PS5 as usual, then send the ELF with your payload loader. With **Payload Manager**: open its page, upload `ps5-oled-protector.elf`, then press load on it. Any ELF loader works (for example sending it to the loader port from a PC).
-3. A notification says **PS5 OLED Protector 1.0.4 loaded**. It's running now.
+3. A notification says **PS5 OLED Protector 1.0.5 loaded**. It's running now.
 
 ### 2. Make it load with the PS5 (recommended)
 
@@ -143,7 +143,7 @@ Settings > System > Power Saving > Set Time Until PS5 Enters Rest Mode: choose *
 
 - **Watching something**: just watch. While a video plays the standby screen stays away. Pause and walk off, and it comes on after a minute.
 - **Playing a game**: the standby screen waits 3 minutes and the PS5 is never turned off while a game is open, even if you leave it on the home screen with the game in the background.
-- **Walked away**: after 5 minutes of standby (no game open) you get a 30 second countdown, then the PS5 turns off. Press any button to stay.
+- **Walked away**: after 10 minutes of standby (no game open) you get a 30 second countdown, then the PS5 turns off. Press any button to stay.
 - **Next time**: turn the PS5 on and jailbreak as usual. With autoload set up, PS5 OLED Protector starts by itself.
 
 ### Pausing, updating, removing
@@ -162,7 +162,7 @@ Settings live in `/data/standby/config.ini`, created on first start. Edit it wit
 |---|---|---|
 | `idle` | `60` | Seconds without input before the standby screen shows (Home, apps, video apps) |
 | `game_idle` | `180` | The same while a game is open (game cutscenes can't be detected) |
-| `power_off` | `300` | Seconds the standby screen shows before the PS5 turns off. `0` = never. Never while a game is open |
+| `power_off` | `600` | Seconds the standby screen shows before the PS5 turns off. `0` = never. Never while a game is open |
 | `warn` | `30` | Countdown shown on the standby screen before turning off |
 | `rest_to_off` | `1` | `1` = when the PS5 starts going into rest mode, turn it off instead |
 | `media_apps` | SmartTube, Stremio Plus, YouTube, YTMS | Title IDs of video apps. Everything else that runs as an app counts as a game (no power-off) |

@@ -11,7 +11,7 @@ namespace standby {
 struct Config {
 	int  idle        = 60;   // s without input before the standby screen (Home, apps, video apps)
 	int  game_idle   = 180;  // the same while a game is open (cutscenes can't be detected)
-	int  power_off   = 300;  // s the standby screen shows before the PS5 turns off; 0 = never
+	int  power_off   = 600;  // s the standby screen shows before the PS5 turns off; 0 = never
 	int  warn        = 30;   // countdown shown on the standby screen before turning off
 	bool rest_to_off = true; // the PS5 starts going into rest mode -> turn it off instead
 	char media_apps[512] = "PPSA98260,PPSA74126,PPSA01651,YTMS00000";
