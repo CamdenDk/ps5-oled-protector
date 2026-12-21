@@ -484,6 +484,11 @@ bool others_ready(time_t now) {
 	return now - g_zt_up_since >= 45;
 }
 
+// Crash guard (2026-12-20 23:29): ShellUI died ~30 s after each injection and the daemon injected again into
+// every new ShellUI = crash loop (each crash also killed Home Hider and dropped ZhiThemes). If ShellUI restarts
+// within 180 s of an injection into it, never inject again until the payload is started again.
+bool g_crash_guard = false;
+
 void manage_module(time_t now) {
 	const pid_t pid = onion_find_pid("SceShellUI");
 	if (pid <= 0) {
@@ -492,6 +497,11 @@ void manage_module(time_t now) {
 	}
 	if (pid != g_ui_pid) {
 		if (g_ui_pid != 0) logf("ShellUI restarted: pid %d -> %d", static_cast<int>(g_ui_pid), static_cast<int>(pid));
+		if (g_ui_pid != 0 && g_injected_pid == g_ui_pid && now - g_injected_at <= 180 && !g_crash_guard) {
+			g_crash_guard = true;
+			logf("ShellUI restarted %ld s after the module went in: not injecting again (crash guard, restart the payload to retry)",
+			     static_cast<long>(now - g_injected_at));
+		}
 		g_ui_pid        = pid;
 		g_ui_first_seen = now;
 		g_attempts      = 0;
@@ -509,6 +519,10 @@ void manage_module(time_t now) {
 			g_retire_sent = now;
 		}
 		snprintf(g_inject_note, sizeof(g_inject_note), "retiring older module");
+		return;
+	}
+	if (g_crash_guard) {
+		snprintf(g_inject_note, sizeof(g_inject_note), "stopped: ShellUI restarted soon after injecting (crash guard), see log");
 		return;
 	}
 	if (g_power != 1000) return;  // never inject while going to / in rest

@@ -5,7 +5,7 @@
 **OLED burn-in protection for jailbroken PS5s: a smart standby screen, auto power-off, and no more rest mode.**<br>
 It knows when you're watching a video and when you're actually away, never turns the console off during a game, and catches rest mode before it can end your jailbreak.
 
-![Version](https://img.shields.io/badge/version-1.0.2-34D399?style=flat-square)
+![Version](https://img.shields.io/badge/version-1.0.4-34D399?style=flat-square)
 ![Firmware](https://img.shields.io/badge/tested%20on-13.60-0A84FF?style=flat-square)
 ![Install](https://img.shields.io/badge/install-one%20ELF-0A84FF?style=flat-square)
 ![Licence](https://img.shields.io/badge/licence-GPL--3.0-3A3A3A?style=flat-square)
@@ -119,7 +119,7 @@ A paused video counts as "not playing", so pausing a film and leaving still prot
 
 1. Download `ps5-oled-protector.elf` from the [latest release](../../releases/latest).
 2. Jailbreak your PS5 as usual, then send the ELF with your payload loader. With **Payload Manager**: open its page, upload `ps5-oled-protector.elf`, then press load on it. Any ELF loader works (for example sending it to the loader port from a PC).
-3. A notification says **PS5 OLED Protector 1.0.1 loaded**. It's running now.
+3. A notification says **PS5 OLED Protector 1.0.4 loaded**. It's running now.
 
 ### 2. Make it load with the PS5 (recommended)
 

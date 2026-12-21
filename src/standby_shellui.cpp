@@ -786,10 +786,22 @@ uint64_t jump_target(uint64_t at) {
 // copy the other hook's jump into its trampoline without the address after it, and ShellUI crashes seconds
 // later (seen 2026-12-20 when a newer module of ours went in over an older one, and when ZhiThemes hooked
 // after us on a fresh boot).
+// JIT code on the PS5 is execute-only: reading or writing it before it is made readable crashes ShellUI
+// (2026-12-21 14:15: mprotect of a 32 KiB span around RequestShutdown failed, the byte read after it killed
+// ShellUI). MakeCodeReadable covers only the pages needed and falls back to a kernel mprotect.
+bool readable(uint64_t addr, const char* what) {
+	if (addr != 0 && MakeCodeReadable(addr, 32)) return true;
+	ui_log("%s: code at %#lx could not be made readable: not touching it", what, static_cast<unsigned long>(addr));
+	return false;
+}
+
 bool hook_method(uint64_t addr, void* hook, void** orig, const char* what) {
 	*orig = nullptr;
-	(void)sceKernelMprotect(reinterpret_cast<void*>(addr & ~static_cast<uint64_t>(0x3fff)), 0x8000, 0x7);
+	if (!readable(addr, what)) return false;
+	const uint8_t* s0 = reinterpret_cast<const uint8_t*>(addr);
+	ui_log("%s: readable, starts %02x %02x %02x %02x %02x %02x", what, s0[0], s0[1], s0[2], s0[3], s0[4], s0[5]);
 	if (jump_target(addr) == 0) {
+		ui_log("%s: InstallDetour", what);
 		if (InstallDetour(addr, hook, orig) && *orig != nullptr) return true;
 		*orig = nullptr;
 	}
@@ -810,7 +822,7 @@ bool hook_method(uint64_t addr, void* hook, void** orig, const char* what) {
 		*orig = nullptr;
 	}
 	for (int depth = 0; next != 0 && depth < 3; ++depth) {
-		(void)sceKernelMprotect(reinterpret_cast<void*>(next & ~static_cast<uint64_t>(0x3fff)), 0x8000, 0x7);
+		if (!readable(next, what)) break;
 		if (jump_target(next) == 0 && InstallDetour(next, hook, orig) && *orig != nullptr) {
 			ui_log("%s: chained after the other hook at %#lx", what, static_cast<unsigned long>(next));
 			return true;
@@ -848,7 +860,10 @@ void wait_for_zhithemes(uint64_t addr) {
 		ui_log("ZhiThemes not in this ShellUI: hooking Update now");
 		return;
 	}
-	(void)sceKernelMprotect(reinterpret_cast<void*>(addr & ~static_cast<uint64_t>(0x3fff)), 0x8000, 0x7);
+	if (!readable(addr, "Update")) {  // can't look at Update: give ZhiThemes a fixed time instead
+		sleep(10);
+		return;
+	}
 	uint8_t last[16];
 	memcpy(last, reinterpret_cast<const void*>(addr), sizeof(last));
 	int stable = 0;
@@ -896,15 +911,20 @@ void setup_power(Obj appsys) {
 		}
 		ui_log("%s", line);
 	}
+	ui_log("power step: state field");  // step logs: find which call crashes ShellUI (2026-12-20 23:29 crash loop)
 	if (mono_class_get_field_from_name != nullptr && mono_class_vtable != nullptr && mono_field_static_get_value != nullptr) {
 		g_pm_state  = mono_class_get_field_from_name(pm, "<CurrentState>k__BackingField");
+		ui_log("power step: vtable");
 		g_pm_vtable = g_pm_state != nullptr ? mono_class_vtable(g_domain, pm) : nullptr;
 		if (g_pm_vtable == nullptr) ui_log("rest -> off: PowerManager state not readable");
 	}
+	ui_log("power step: RequestStateChange lookup");
 	g_pm_state_change = mono_class_get_method_from_name(pm, "RequestStateChange", 5);
 	if (g_pm_state_change == nullptr) ui_log("PowerManager.RequestStateChange/5 not found: turning off uses the payload's way");
+	ui_log("power step: compile RequestShutdown");
 	Obj   m    = mono_class_get_method_from_name(pm, "RequestShutdown", 2);
 	void* addr = m != nullptr ? mono_compile_method(m) : nullptr;
+	if (addr != nullptr) ui_log("power step: hook RequestShutdown at %#lx", static_cast<unsigned long>(reinterpret_cast<uint64_t>(addr)));
 	if (addr == nullptr) {
 		ui_log("rest -> off: PowerManager.RequestShutdown/2 not found");
 		return;
@@ -927,10 +947,16 @@ extern "C" int main(int argc, char const* argv[]) {
 		for (;;) sleep(60);
 	}
 	const pid_t     pid        = getpid();
-	const uintptr_t old_authid = set_ucred_to_ptrace();
+	uintptr_t old_authid = set_ucred_to_ptrace();
 	ui_log("module %s starting in ShellUI pid %d", kBuild, static_cast<int>(pid));
-	auto done = [&](bool ok, const char* why) {
+	// The authid is ShellUI's own, for the whole process: hold the raised one only for setup, never while waiting
+	// (it was held through the 90 s ZhiThemes wait, racing ZhiThemes' own raise/restore of the same value).
+	auto drop_authid = [&]() {
 		if (old_authid != 0) set_proc_authid(pid, old_authid);
+		old_authid = 0;
+	};
+	auto done = [&](bool ok, const char* why) {
+		drop_authid();
 		ui_log("%s", why);
 		if (!ok && g_sock >= 0) {
 			close(g_sock);
@@ -950,6 +976,7 @@ extern "C" int main(int argc, char const* argv[]) {
 	Obj   update = app != nullptr ? mono_class_get_method_from_name(app, "Update", 0) : nullptr;
 	void* addr   = update != nullptr ? mono_compile_method(update) : nullptr;
 	if (addr == nullptr) done(false, "setup failed: Application.Update not found");
+	drop_authid();
 	// setup_power (PowerManager class init, RequestShutdown hook) runs later on the UI thread, from tick():
 	// done here, on this thread, during ShellUI's start it crashed ShellUI on fresh boots (2026-12-20).
 	wait_for_zhithemes(reinterpret_cast<uint64_t>(addr));
